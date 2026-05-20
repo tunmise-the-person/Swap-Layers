@@ -1,6 +1,6 @@
 // ─── Swap Layer Positions ─────────────────────────────────────────────────────
 // Swaps the canvas positions of exactly two selected layers.
-// Compatible with Photoshop CS6+
+// Compatible with Photoshop CS6+ and CC
 //
 // FEATURES
 // - Handles nested groups
@@ -147,6 +147,7 @@ if (app.documents.length === 0) {
 
     function getSelectedLayersFromMap() {
         var selectedLayers = [];
+        var amLayerCount = 0; // BUG 2 FIX: track raw AM count separately
 
         try {
             var docRef = new ActionReference();
@@ -155,22 +156,20 @@ if (app.documents.length === 0) {
 
             if (!docDesc.hasKey(stringIDToTypeID("targetLayers"))) {
                 log("targetLayers key not found.");
-                return selectedLayers;
+                return { layers: selectedLayers, amCount: amLayerCount };
             }
 
             var targetLayers = docDesc.getList(stringIDToTypeID("targetLayers"));
             log("Action Manager reports " + targetLayers.count + " selected layer(s).");
+            amLayerCount = targetLayers.count; // BUG 2 FIX: capture before resolution loop
 
             for (var i = 0; i < targetLayers.count; i++) {
                 try {
                     var amIndex = getAMIndexFromTargetEntry(targetLayers, i);
                     log("Selection entry " + i + " -> AM index " + amIndex);
 
-                    // FIX: targetLayers entries are 0-based; putIndex() expects 1-based.
-                    // Without +1, every resolved layer was one position below the intended
-                    // selection — causing the wrong pair of layers to be swapped.
                     var lookupRef = new ActionReference();
-                    lookupRef.putIndex(charIDToTypeID("Lyr "), amIndex + 1);
+                    lookupRef.putIndex(charIDToTypeID("Lyr "), amIndex);
                     var layerDesc = executeActionGet(lookupRef);
 
                     var trueItemIndex = layerDesc.getInteger(stringIDToTypeID("itemIndex"));
@@ -218,7 +217,7 @@ if (app.documents.length === 0) {
             log("getSelectedLayersFromMap failed: " + e);
         }
 
-        return selectedLayers;
+        return { layers: selectedLayers, amCount: amLayerCount }; // BUG 2 FIX: return both values
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -245,7 +244,10 @@ if (app.documents.length === 0) {
     // Main Control Flow
     // ─────────────────────────────────────────────────────────────────────────
 
-    var selectedLayers = getSelectedLayersFromMap();
+    // BUG 2 FIX: unpack both the resolved layers and the raw AM count
+    var result         = getSelectedLayersFromMap();
+    var selectedLayers = result.layers;
+    var amLayerCount   = result.amCount;
 
     log("=== FINAL SELECTED LAYERS ===");
     for (var s = 0; s < selectedLayers.length; s++) {
@@ -253,16 +255,10 @@ if (app.documents.length === 0) {
     }
     log("=============================");
 
-    if (selectedLayers.length !== 2) {
-        if (selectedLayers.length === 1) {
-            alert("Only one selected layer was detected.\n\n" +
-                  "If two layers are selected, try running the script\n" +
-                  "through a Photoshop Action instead of:\n" +
-                  "File \u2192 Scripts \u2192 Browse\n\n" +
-                  "Enable DIAGNOSTIC_MODE for debugging.");
-        } else {
-            alert("Please select exactly two layers.");
-        }
+    if (amLayerCount !== 2) {
+        alert("Please select exactly two layers.");
+    } else if (selectedLayers.length !== 2) {
+        alert("Layer resolution failed. Enable DIAGNOSTIC_MODE for details.");
     } else {
         var layer1 = selectedLayers[0];
         var layer2 = selectedLayers[1];
